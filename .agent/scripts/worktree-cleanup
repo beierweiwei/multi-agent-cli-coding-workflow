@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# worktree-cleanup — 删除 git worktree 目录和记录
+#
+# 用法: worktree-cleanup <path>
+#
+# 先 git worktree remove 再删除目录。
+
+target_path=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      echo "Usage: worktree-cleanup <path>"
+      echo ""
+      echo "删除 git worktree 目录和 git worktree 记录。"
+      echo ""
+      echo "参数:"
+      echo "  <path>               worktree 路径"
+      echo ""
+      echo "选项:"
+      echo "  -h, --help           显示此帮助信息"
+      echo ""
+      echo "退出码:"
+      echo "   0  成功"
+      echo "   1  路径不存在"
+      echo "   2  路径不是 git worktree"
+      echo "   3  参数错误"
+      echo "   4  删除失败"
+      exit 0
+      ;;
+    -*)
+      echo "Error: unknown option $1" >&2
+      exit 3
+      ;;
+    *)
+      [ -z "$target_path" ] && target_path="$1" || { echo "Error: unexpected argument $1" >&2; exit 3; }
+      shift
+      ;;
+  esac
+done
+
+[ -z "$target_path" ] && { echo "Error: path is required" >&2; exit 3; }
+
+# 检查路径是否存在
+[ ! -e "$target_path" ] && { echo "Error: path '$target_path' does not exist" >&2; exit 1; }
+
+# 从 CWD 找到 git 仓库根目录
+GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  echo "Error: not inside a git repository" >&2
+  exit 3
+}
+
+# 检查是否为 git worktree
+target_resolved="$(cd "$target_path" && pwd)"
+if ! git -C "$GIT_ROOT" worktree list | grep -qF "$target_resolved"; then
+  echo "Error: '$target_path' is not a git worktree" >&2
+  exit 2
+fi
+
+# 先尝试 git worktree remove，失败则强制删除
+if ! git -C "$GIT_ROOT" worktree remove "$target_resolved" 2>/dev/null; then
+  echo "Warning: git worktree remove failed, trying with --force" >&2
+  git -C "$GIT_ROOT" worktree remove --force "$target_resolved" 2>/dev/null || true
+fi
+
+# 删除残留目录
+if [ -d "$target_resolved" ]; then
+  rm -rf "$target_resolved"
+fi
+
+# 确认 worktree 记录已清理
+if git -C "$GIT_ROOT" worktree list | grep -qF "$target_resolved"; then
+  echo "Error: failed to fully remove worktree '$target_resolved'" >&2
+  exit 4
+fi
+
+exit 0

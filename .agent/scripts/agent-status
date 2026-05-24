@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+if [ -x "$PROJECT_DIR/.agent/scripts/task-list" ]; then
+  "$PROJECT_DIR/.agent/scripts/task-list"
+else
+  echo "任务状态:"
+  awk '
+    /^## 状态$/ { show=1; next }
+    /^## / && show { exit }
+    show { print }
+  ' "$PROJECT_DIR/.agent/tasks/current.md" 2>/dev/null || true
+fi
+
+echo
+if git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "Git 状态:"
+  git -C "$PROJECT_DIR" status --short
+else
+  echo "Git 状态: 当前目录不是 git 仓库"
+fi

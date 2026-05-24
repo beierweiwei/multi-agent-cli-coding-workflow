@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+task=""
+status=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --task) task="${2:?--task requires id or path}"; shift 2 ;;
+    --status) status="${2:?--status requires value}"; shift 2 ;;
+    -h|--help)
+      echo "Usage: task-set-status --task <task-id-or-path> --status <status>"
+      exit 0
+      ;;
+    *) echo "Error: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+
+[ -z "$task" ] && { echo "Error: --task is required" >&2; exit 2; }
+[ -z "$status" ] && { echo "Error: --status is required" >&2; exit 2; }
+
+case "$status" in
+  planning|ready_for_implementation|implementing|ready_for_review|needs_fix|approved|abandoned) ;;
+  *) echo "Error: invalid status: $status" >&2; exit 2 ;;
+esac
+
+if [ -f "$task" ]; then
+  task_file="$task"
+elif [ -f "$PROJECT_DIR/.agent/tasks/active/${task}.md" ]; then
+  task_file="$PROJECT_DIR/.agent/tasks/active/${task}.md"
+elif [ "$task" = "current" ] && [ -f "$PROJECT_DIR/.agent/tasks/current.md" ]; then
+  task_file="$PROJECT_DIR/.agent/tasks/current.md"
+else
+  echo "Error: task not found: $task" >&2
+  exit 1
+fi
+
+tmp="$(mktemp)"
+awk -v new_status="$status" '
+  /^## 状态$/ { print; in_status=1; replaced=0; next }
+  /^## / && in_status {
+    if (!replaced) {
+      print ""
+      print new_status
+      replaced=1
+    }
+    in_status=0
+    print
+    next
+  }
+  in_status {
+    if (!replaced && $0 !~ /^[[:space:]]*$/) {
+      print ""
+      print new_status
+      replaced=1
+    }
+    next
+  }
+  { print }
+  END {
+    if (in_status && !replaced) {
+      print ""
+      print new_status
+    }
+  }
+' "$task_file" > "$tmp"
+mv "$tmp" "$task_file"
+"$PROJECT_DIR/.agent/scripts/task-list" --write-index >/dev/null 2>&1 || true

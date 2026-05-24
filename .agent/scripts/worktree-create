@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# worktree-create — 从当前仓库创建 git worktree
+#
+# 用法: worktree-create <branch> [--target <dir>]
+#
+# 自动清理分支名中的非法字符，如果 --target 目录不存在则自动创建。
+# 输出 worktree 路径到 stdout。
+
+branch=""
+target_dir=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target) target_dir="$2"; shift 2 ;;
+    -h|--help)
+      echo "Usage: worktree-create <branch> [--target <dir>]"
+      echo ""
+      echo "从当前仓库创建 git worktree。"
+      echo ""
+      echo "参数:"
+      echo "  <branch>             分支名"
+      echo ""
+      echo "选项:"
+      echo "  --target <dir>       worktree 目标路径（默认: ../<branch>）"
+      echo "  -h, --help           显示此帮助信息"
+      echo ""
+      echo "退出码:"
+      echo "   0  成功"
+      echo "   1  脏工作区"
+      echo "   2  分支已存在"
+      echo "   3  参数错误"
+      echo "   4  创建失败"
+      exit 0
+      ;;
+    -*)
+      echo "Error: unknown option $1" >&2
+      exit 3
+      ;;
+    *)
+      [ -z "$branch" ] && branch="$1" || { echo "Error: unexpected argument $1" >&2; exit 3; }
+      shift
+      ;;
+  esac
+done
+
+[ -z "$branch" ] && { echo "Error: branch name is required" >&2; exit 3; }
+
+# 从 CWD 找到 git 仓库根目录
+GIT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  echo "Error: not inside a git repository" >&2
+  exit 4
+}
+
+cd "$GIT_ROOT"
+
+# 检查脏工作区
+if ! git diff --quiet HEAD || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+  echo "Error: working tree has uncommitted changes. Commit or stash them first." >&2
+  exit 1
+fi
+
+# 清理非法分支名字符（替换为连字符）
+clean_branch=$(echo "$branch" | sed 's/[^a-zA-Z0-9._/-]/-/g')
+
+# 检查分支是否已存在（本地）
+if git show-ref --verify --quiet "refs/heads/$clean_branch"; then
+  echo "Error: branch '$clean_branch' already exists locally" >&2
+  exit 2
+fi
+
+# 设置默认 target 路径（仓库目录的同级目录）
+if [ -z "$target_dir" ]; then
+  repo_name="$(basename "$GIT_ROOT" | sed 's/[^a-zA-Z0-9._-]/-/g')"
+  branch_path="$(echo "$clean_branch" | sed 's#[/][/]#/#g; s#/#-#g')"
+  target_dir="$(dirname "$GIT_ROOT")/${repo_name}-${branch_path}"
+fi
+
+# 确保 target 父目录存在
+target_parent="$(dirname "$target_dir")"
+mkdir -p "$target_parent"
+
+# 创建新分支的 worktree。stdout 只保留最终路径，便于 wt_path=$(...) 调用。
+if ! git worktree add -b "$clean_branch" "$target_dir" >&2; then
+  echo "Error: failed to create worktree at '$target_dir'" >&2
+  exit 4
+fi
+
+echo "$target_dir"

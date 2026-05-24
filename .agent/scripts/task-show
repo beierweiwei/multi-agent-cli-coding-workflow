@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+task="${1:-}"
+[ -z "$task" ] && { echo "Usage: task-show <task-id-or-path>" >&2; exit 2; }
+
+if [ -f "$task" ]; then
+  task_file="$task"
+elif [ -f "$PROJECT_DIR/.agent/tasks/active/${task}.md" ]; then
+  task_file="$PROJECT_DIR/.agent/tasks/active/${task}.md"
+elif [ "$task" = "current" ] && [ -f "$PROJECT_DIR/.agent/tasks/current.md" ]; then
+  task_file="$PROJECT_DIR/.agent/tasks/current.md"
+else
+  echo "Error: task not found: $task" >&2
+  exit 1
+fi
+
+cat "$task_file"

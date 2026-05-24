@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+goal=""
+slug=""
+branch=""
+worktree=""
+role="implementer"
+context="待填写"
+
+usage() {
+  cat <<'USAGE'
+Usage: task-create --goal <text> [--slug <slug>] [--branch <branch>] [--worktree <path>] [--role <role>] [--context <text>]
+
+创建一个任务作用域合约文件，并输出 task id。
+USAGE
+}
+
+slugify() {
+  printf '%s' "$1" |
+    tr '[:upper:]' '[:lower:]' |
+    sed 's/[^a-z0-9._-]/-/g; s/-\{2,\}/-/g; s/^-//; s/-$//' |
+    cut -c 1-40
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --goal) goal="${2:?--goal requires text}"; shift 2 ;;
+    --slug) slug="${2:?--slug requires text}"; shift 2 ;;
+    --branch) branch="${2:?--branch requires text}"; shift 2 ;;
+    --worktree) worktree="${2:?--worktree requires path}"; shift 2 ;;
+    --role) role="${2:?--role requires text}"; shift 2 ;;
+    --context) context="${2:?--context requires text}"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Error: unknown argument $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+[ -z "$goal" ] && { echo "Error: --goal is required" >&2; usage >&2; exit 2; }
+
+if [ -z "$slug" ]; then
+  slug="$(slugify "$goal")"
+fi
+[ -z "$slug" ] && slug="task"
+
+stamp="$(date +%Y%m%d-%H%M)"
+task_id="task-${stamp}-${slug}"
+counter=2
+while [ -e "$PROJECT_DIR/.agent/tasks/active/${task_id}.md" ]; do
+  task_id="task-${stamp}-${slug}-${counter}"
+  counter=$((counter + 1))
+done
+
+task_file="$PROJECT_DIR/.agent/tasks/active/${task_id}.md"
+run_dir="$PROJECT_DIR/.agent/runs/${task_id}"
+review_dir="$PROJECT_DIR/.agent/reviews/${task_id}"
+escalation_dir="$PROJECT_DIR/.agent/escalations/${task_id}"
+
+mkdir -p "$(dirname "$task_file")" "$run_dir" "$review_dir" "$escalation_dir"
+
+cat > "$task_file" <<TASK
+# 任务：${task_id}
+
+## 状态
+
+planning
+
+允许值：
+
+- planning
+- ready_for_implementation
+- implementing
+- ready_for_review
+- needs_fix
+- approved
+- abandoned
+
+## Task ID
+
+${task_id}
+
+## 目标
+
+${goal}
+
+## 上下文
+
+${context}
+
+## 验收标准
+
+- 待填写
+
+## 分支
+
+${branch:-待填写}
+
+## Worktree
+
+${worktree:-待填写}
+
+## 分派角色
+
+${role}
+
+## 依赖
+
+- 无
+
+## 日志路径
+
+- Run: .agent/runs/${task_id}/${role}.md
+- Review: .agent/reviews/${task_id}/reviewer.md
+- Escalation: .agent/escalations/${task_id}/
+TASK
+
+cat > "$run_dir/${role}.md" <<RUN
+# ${role} 运行日志
+
+## 摘要
+
+尚未执行。
+
+## 修改文件
+
+- 无
+
+## 运行命令
+
+- 无
+
+## 结果
+
+- 无
+
+## 遇到的问题
+
+- 无
+
+## 下一状态
+
+planning
+RUN
+
+cat > "$review_dir/reviewer.md" <<'REVIEW'
+# 评审日志
+
+## 结论
+
+not_reviewed
+
+## 问题
+
+### P0
+
+- 无
+
+### P1
+
+- 无
+
+### P2
+
+- 无
+
+## 验证说明
+
+- 无
+REVIEW
+
+"$PROJECT_DIR/.agent/scripts/task-list" --write-index >/dev/null 2>&1 || true
+printf '%s\n' "$task_id"

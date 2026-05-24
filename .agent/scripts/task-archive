@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+task="${1:-}"
+[ -z "$task" ] && { echo "Usage: task-archive <task-id>" >&2; exit 2; }
+
+src="$PROJECT_DIR/.agent/tasks/active/${task}.md"
+dst_dir="$PROJECT_DIR/.agent/tasks/archive"
+dst="$dst_dir/${task}.md"
+
+[ ! -f "$src" ] && { echo "Error: active task not found: $task" >&2; exit 1; }
+mkdir -p "$dst_dir"
+mv "$src" "$dst"
+"$PROJECT_DIR/.agent/scripts/task-list" --write-index >/dev/null 2>&1 || true
+echo "$dst"

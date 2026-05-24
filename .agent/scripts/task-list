@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+write_index=0
+
+if [ "${1:-}" = "--write-index" ]; then
+  write_index=1
+fi
+
+extract_section() {
+  local section="$1"
+  local file="$2"
+  awk -v section="$section" '
+    $0 == "## " section { found=1; next }
+    /^## / && found { exit }
+    found && /./ {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+      print
+      exit
+    }
+  ' "$file"
+}
+
+render() {
+  echo "# 任务索引"
+  echo
+  echo "| Task | Status | Role | Branch | Worktree | Goal |"
+  echo "|------|--------|------|--------|----------|------|"
+
+  shopt -s nullglob
+  for file in "$PROJECT_DIR"/.agent/tasks/active/*.md; do
+    task_id="$(basename "$file" .md)"
+    status="$(extract_section "状态" "$file")"
+    role="$(extract_section "分派角色" "$file")"
+    branch="$(extract_section "分支" "$file")"
+    worktree="$(extract_section "Worktree" "$file")"
+    goal="$(extract_section "目标" "$file")"
+    printf '| `%s` | %s | %s | %s | %s | %s |\n' \
+      "$task_id" "${status:-unknown}" "${role:-unknown}" "${branch:-}" "${worktree:-}" "${goal:-}"
+  done
+}
+
+if [ "$write_index" -eq 1 ]; then
+  render > "$PROJECT_DIR/.agent/tasks/index.md"
+else
+  render
+fi
